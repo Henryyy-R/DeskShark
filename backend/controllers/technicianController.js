@@ -29,15 +29,25 @@ const createTechnician = async (req, res) => {
     if (!name || !email || !skills || skills.length === 0) {
       return res.status(400).json({ message: 'name, email, and skills are required.' });
     }
+    if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) {
+      return res.status(400).json({ message: 'Name must be between 2 and 100 characters.' });
+    }
+    if (!Array.isArray(skills) || skills.length > 20 || skills.some(skill => typeof skill !== 'string' || !skill.trim())) {
+      return res.status(400).json({ message: 'Skills must be a non-empty array of skill names.' });
+    }
+    const capacity = Number(maximumCapacity);
+    if (!Number.isInteger(capacity) || capacity < 1 || capacity > 100) {
+      return res.status(400).json({ message: 'Maximum capacity must be a whole number from 1 to 100.' });
+    }
 
     const existing = await Technician.findOne({ email });
     if (existing) return res.status(409).json({ message: 'A technician with this email already exists.' });
 
     const technician = new Technician({
-      name,
-      email,
-      skills,
-      maximumCapacity: maximumCapacity || 10,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      skills: skills.map(skill => skill.trim()),
+      maximumCapacity: capacity,
       activeTickets: 0,
       performanceScore: 100
     });
@@ -53,10 +63,23 @@ const createTechnician = async (req, res) => {
 const updateTechnician = async (req, res) => {
   try {
     const { name, email, skills, maximumCapacity } = req.body;
+    if (!name || !email || !Array.isArray(skills) || skills.length === 0) {
+      return res.status(400).json({ message: 'name, email, and skills are required.' });
+    }
+    if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) {
+      return res.status(400).json({ message: 'Name must be between 2 and 100 characters.' });
+    }
+    if (skills.length > 20 || skills.some(skill => typeof skill !== 'string' || !skill.trim())) {
+      return res.status(400).json({ message: 'Skills must be a non-empty array of skill names.' });
+    }
+    const capacity = Number(maximumCapacity);
+    if (!Number.isInteger(capacity) || capacity < 1 || capacity > 100) {
+      return res.status(400).json({ message: 'Maximum capacity must be a whole number from 1 to 100.' });
+    }
 
     const technician = await Technician.findByIdAndUpdate(
       req.params.id,
-      { name, email, skills, maximumCapacity },
+      { name: name.trim(), email: email.trim().toLowerCase(), skills: skills.map(skill => skill.trim()), maximumCapacity: capacity },
       { new: true }
     );
 

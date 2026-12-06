@@ -27,39 +27,42 @@ const startTicketMonitor = () => {
       for (const ticket of openTickets) {
         // One failing ticket must not stop the sweep for the tickets after it.
         try {
-          let needsUpdate = false;
-
           // --- Algorithm 7.3: SLA Breach Detection ---
           const { isResponseBreached, isResolutionBreached } = detectSLABreach(ticket, now);
 
           if (isResponseBreached && !ticket.slaResponseBreached) {
-            ticket.slaResponseBreached = true;
-            needsUpdate = true;
-
-            // Notify requester of response SLA breach
-            await createNotification({
-              recipientId: ticket.requesterId,
-              ticketId: ticket._id,
-              type: 'SLA_Breach',
-              message: `Response SLA breached for ticket "${ticket.title}". Our team is working to resolve this.`
-            });
+            const claimed = await Ticket.findOneAndUpdate(
+              { _id: ticket._id, slaResponseBreached: false, resolvedAt: null },
+              { $set: { slaResponseBreached: true } },
+              { new: true }
+            );
+            if (claimed) {
+              await createNotification({
+                recipientId: ticket.requesterId,
+                ticketId: ticket._id,
+                type: 'SLA_Breach',
+                message: `Response SLA breached for ticket "${ticket.title}". Our team is working to resolve this.`,
+                dedupeKey: `sla-response:${ticket._id}`
+              });
+              updatedCount++;
+            }
           }
 
           if (isResolutionBreached && !ticket.slaResolutionBreached) {
-            ticket.slaResolutionBreached = true;
-            needsUpdate = true;
-
-            // Notify requester
-            await createNotification({
-              recipientId: ticket.requesterId,
-              ticketId: ticket._id,
-              type: 'SLA_Breach',
-              message: `Resolution SLA breached for ticket "${ticket.title}".`
-            });
-
-            // Notify assigned technician if exists
-            if (ticket.assignedTechnicianId) {
-              console.log(`[Notification] SLA breach - notifying technician: ${ticket.assignedTechnicianId.name}`);
+            const claimed = await Ticket.findOneAndUpdate(
+              { _id: ticket._id, slaResolutionBreached: false, resolvedAt: null },
+              { $set: { slaResolutionBreached: true } },
+              { new: true }
+            );
+            if (claimed) {
+              await createNotification({
+                recipientId: ticket.requesterId,
+                ticketId: ticket._id,
+                type: 'SLA_Breach',
+                message: `Resolution SLA breached for ticket "${ticket.title}".`,
+                dedupeKey: `sla-resolution:${ticket._id}`
+              });
+              updatedCount++;
             }
           }
 
@@ -68,27 +71,26 @@ const startTicketMonitor = () => {
             const isNearBreach = checkEscalationThreshold(ticket, now);
 
             if (isNearBreach && ticket.status !== 'Escalated') {
-              ticket.status = 'Escalated';
-              needsUpdate = true;
-
-              // Notify requester of near breach
-              await createNotification({
-                recipientId: ticket.requesterId,
-                ticketId: ticket._id,
-                type: 'SLA_Warning',
-                message: `Your ticket "${ticket.title}" is approaching its SLA deadline. A technician has been alerted.`
-              });
-
-              // Log technician alert (full tech notification needs clerkId on technician model)
-              if (ticket.assignedTechnicianId) {
-                console.log(`[Notification] Near breach escalation - technician: ${ticket.assignedTechnicianId.name}, ticket: ${ticket.ticketNumber}`);
+              const claimed = await Ticket.findOneAndUpdate(
+                {
+                  _id: ticket._id,
+                  resolvedAt: null,
+                  status: { $nin: ['Resolved', 'Closed', 'Escalated'] }
+                },
+                { $set: { status: 'Escalated' } },
+                { new: true }
+              );
+              if (claimed) {
+                await createNotification({
+                  recipientId: ticket.requesterId,
+                  ticketId: ticket._id,
+                  type: 'SLA_Warning',
+                  message: `Your ticket "${ticket.title}" is approaching its SLA deadline. A technician has been alerted.`,
+                  dedupeKey: `sla-escalation:${ticket._id}`
+                });
+                updatedCount++;
               }
             }
-          }
-
-          if (needsUpdate) {
-            await ticket.save();
-            updatedCount++;
           }
         } catch (ticketError) {
           console.error(`❌ [Cron] Failed to process ticket ${ticket.ticketNumber}:`, ticketError.message);

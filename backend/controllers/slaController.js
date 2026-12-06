@@ -34,7 +34,7 @@ const updateSLARule = async (req, res) => {
 
     const rule = await SLARule.findByIdAndUpdate(
       req.params.id,
-      { responseTargetMinutes, resolutionTargetMinutes },
+      { responseTargetMinutes: response, resolutionTargetMinutes: resolution },
       { new: true }
     );
 

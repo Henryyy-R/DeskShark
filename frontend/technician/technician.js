@@ -174,8 +174,13 @@ async function postComment() {
 
 async function saveTicketChanges() {
     const status = document.getElementById('modal-status-select').value;
-    const resolutionNote = document.getElementById('modal-resolution-note').value;
+    const resolutionNote = document.getElementById('modal-resolution-note').value.trim();
     const btn = document.getElementById('btn-update-ticket');
+
+    if (status === 'Resolved' && !resolutionNote) {
+        alert('A resolution note is required before resolving a ticket.');
+        return;
+    }
 
     btn.textContent = 'Saving...';
     btn.disabled = true;
