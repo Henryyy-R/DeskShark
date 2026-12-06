@@ -19,6 +19,12 @@ const notificationSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  dedupeKey: {
+    type: String,
+    unique: true,
+    sparse: true,
+    index: true
+  },
   isRead: {
     type: Boolean,
     default: false,

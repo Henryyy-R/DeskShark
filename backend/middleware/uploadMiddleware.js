@@ -20,17 +20,17 @@ const storage = multer.diskStorage({
   }
 });
 
-// Optional: Security filter to only allow images and PDFs
-const checkFileType = (file, cb) => {
-  const filetypes = /jpg|jpeg|png|pdf/;
-  const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
-  const mimetype = filetypes.test(file.mimetype);
+const allowedTypes = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.pdf': 'application/pdf'
+};
 
-  if (extname && mimetype) {
-    return cb(null, true);
-  } else {
-    cb(new Error('Error: You can only upload images or PDFs!'));
-  }
+const checkFileType = (file, cb) => {
+  const extname = path.extname(file.originalname).toLowerCase();
+  if (allowedTypes[extname] === file.mimetype) return cb(null, true);
+  cb(new Error('Error: You can only upload JPG, PNG, or PDF files!'));
 };
 
 const upload = multer({
@@ -42,3 +42,5 @@ const upload = multer({
 });
 
 module.exports = upload;
+module.exports.checkFileType = checkFileType;
+module.exports.allowedTypes = allowedTypes;

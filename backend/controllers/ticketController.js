@@ -3,10 +3,53 @@ const Ticket = require('../models/Ticket');
 const Technician = require('../models/Technician');
 const { calculatePriority } = require('../utils/priorityCalculator');
 const { getSLADates } = require('../utils/slaCalculator');
-const { assignTechnician } = require('../utils/assignmentEngine');
-const { calculatePerformanceScore, normalizeResolvedCount } = require('../utils/performanceCalculator');
+const { rankTechnicians } = require('../utils/assignmentEngine');
 const { createNotification } = require('../utils/notificationHelper');
 const { getRequester, canAccessTicket, canWorkOnTicket } = require('../utils/ticketAccess');
+const { canTransitionTicket } = require('../utils/ticketLifecycle');
+const { recalculateTechnicianPerformance, releaseTechnicianWorkload } = require('../utils/technicianPerformance');
+const crypto = require('crypto');
+
+const VALID_CATEGORIES = ['Hardware', 'Software', 'Network', 'Access'];
+
+const validateTicketInput = ({ title, description, category, impact, urgency, affectedUsers }) => {
+  const cleanTitle = typeof title === 'string' ? title.trim() : '';
+  const cleanDescription = typeof description === 'string' ? description.trim() : '';
+  const cleanCategory = typeof category === 'string' ? category.trim() : '';
+  const numericImpact = Number(impact);
+  const numericUrgency = Number(urgency);
+  const numericAffectedUsers = Number(affectedUsers);
+
+  if (cleanTitle.length < 3 || cleanTitle.length > 120) {
+    return { error: 'Title must be between 3 and 120 characters.' };
+  }
+  if (cleanDescription.length < 10 || cleanDescription.length > 5000) {
+    return { error: 'Description must be between 10 and 5000 characters.' };
+  }
+  if (!VALID_CATEGORIES.includes(cleanCategory)) {
+    return { error: 'Category must be Hardware, Software, Network, or Access.' };
+  }
+  if (!Number.isInteger(numericImpact) || numericImpact < 1 || numericImpact > 5) {
+    return { error: 'Impact must be a whole number from 1 to 5.' };
+  }
+  if (!Number.isInteger(numericUrgency) || numericUrgency < 1 || numericUrgency > 5) {
+    return { error: 'Urgency must be a whole number from 1 to 5.' };
+  }
+  if (!Number.isInteger(numericAffectedUsers) || numericAffectedUsers < 1 || numericAffectedUsers > 100000) {
+    return { error: 'Affected users must be a whole number from 1 to 100000.' };
+  }
+
+  return {
+    value: {
+      title: cleanTitle,
+      description: cleanDescription,
+      category: cleanCategory,
+      impact: numericImpact,
+      urgency: numericUrgency,
+      affectedUsers: numericAffectedUsers
+    }
+  };
+};
 
 // ==========================================
 // CREATE TICKET
@@ -16,15 +59,37 @@ const createTicket = async (req, res) => {
     const auth = getAuth(req);
     if (!auth.userId) return res.status(401).json({ message: 'Unauthorized request' });
 
-    const { title, description, category, impact, urgency, affectedUsers } = req.body;
+    const validation = validateTicketInput(req.body);
+    if (validation.error) return res.status(400).json({ message: validation.error });
+    const { title, description, category, impact, urgency, affectedUsers } = validation.value;
 
     const { level, score } = calculatePriority(impact, urgency, affectedUsers);
     const { responseDue, resolutionDue } = await getSLADates(level);
 
     const availableTechnicians = await Technician.find().lean();
-    const assignmentResult = assignTechnician(category, availableTechnicians);
+    const rankedCandidates = rankTechnicians(category, availableTechnicians);
 
-    const generateTicketNumber = `TKT-${Date.now()}`;
+    let assignedTechnicianId = null;
+
+    for (const candidate of rankedCandidates) {
+      const claimedTechnician = await Technician.findOneAndUpdate(
+        {
+          _id: candidate._id,
+          skills: category,
+          maximumCapacity: { $gt: 0 },
+          $expr: { $lt: ['$activeTickets', '$maximumCapacity'] }
+        },
+        { $inc: { activeTickets: 1 } },
+        { new: true }
+      );
+
+      if (claimedTechnician) {
+        assignedTechnicianId = claimedTechnician._id;
+        break;
+      }
+    }
+
+    const generateTicketNumber = `TKT-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
     const newTicket = new Ticket({
       title,
@@ -35,22 +100,22 @@ const createTicket = async (req, res) => {
       priority: level,
       priorityScore: score,
       affectedUsers,
-      assignedTechnicianId: assignmentResult.technicianId,
-      assignmentNote: assignmentResult.flag,
+      assignedTechnicianId,
       ticketNumber: generateTicketNumber,
       requesterId: auth.userId,
       slaResponseDue: responseDue,
       slaResolutionDue: resolutionDue,
-      status: assignmentResult.technicianId ? 'Assigned' : 'Open'
+      status: assignedTechnicianId ? 'Assigned' : 'Open'
     });
 
-    const savedTicket = await newTicket.save();
-
-    if (assignmentResult.technicianId) {
-      await Technician.findByIdAndUpdate(
-        assignmentResult.technicianId,
-        { $inc: { activeTickets: 1 } }
-      );
+    let savedTicket;
+    try {
+      savedTicket = await newTicket.save();
+    } catch (saveError) {
+      if (assignedTechnicianId) {
+        await releaseTechnicianWorkload(assignedTechnicianId);
+      }
+      throw saveError;
     }
 
     // Notify employee their ticket was submitted
@@ -58,7 +123,7 @@ const createTicket = async (req, res) => {
       recipientId: auth.userId,
       ticketId: savedTicket._id,
       type: 'Assignment',
-      message: `Your ticket "${savedTicket.title}" (${savedTicket.ticketNumber}) has been submitted and ${assignmentResult.technicianId ? 'assigned to a technician.' : 'is pending assignment.'}`
+      message: `Your ticket "${savedTicket.title}" (${savedTicket.ticketNumber}) has been submitted and ${assignedTechnicianId ? 'assigned to a technician.' : 'is pending assignment.'}`
     });
 
     res.status(201).json(savedTicket);
@@ -73,7 +138,9 @@ const createTicket = async (req, res) => {
 const resolveTicket = async (req, res) => {
   try {
     const ticketId = req.params.id;
-    const { resolutionNote } = req.body;
+    const resolutionNote = typeof req.body.resolutionNote === 'string'
+      ? req.body.resolutionNote.trim()
+      : '';
 
     const ticket = await Ticket.findById(ticketId);
     const who = await getRequester(req);
@@ -81,6 +148,13 @@ const resolveTicket = async (req, res) => {
     if (!ticket || !canAccessTicket(who, ticket)) return res.status(404).json({ message: 'Ticket not found' });
     if (!canWorkOnTicket(who, ticket)) return res.status(403).json({ message: 'Access Denied: Only the assigned technician or an admin can resolve a ticket.' });
     if (ticket.status === 'Resolved') return res.status(400).json({ message: 'Ticket is already resolved.' });
+    if (ticket.status === 'Closed') return res.status(400).json({ message: 'Cannot resolve a closed ticket.' });
+    if (!canTransitionTicket(ticket.status, 'Resolved')) {
+      return res.status(400).json({ message: `Cannot resolve a ticket in ${ticket.status} status.` });
+    }
+    if (!resolutionNote || resolutionNote.length > 5000) {
+      return res.status(400).json({ message: 'A resolution note is required and must be 5000 characters or fewer.' });
+    }
 
     ticket.status = 'Resolved';
     ticket.resolvedAt = new Date();
@@ -94,7 +168,7 @@ const resolveTicket = async (req, res) => {
       }
     }
 
-    if (resolutionNote) ticket.resolutionNote = resolutionNote;
+    ticket.resolutionNote = resolutionNote;
     await ticket.save();
 
     // Notify employee ticket is resolved
@@ -105,43 +179,8 @@ const resolveTicket = async (req, res) => {
       message: `Your ticket "${ticket.title}" (${ticket.ticketNumber}) has been resolved.${resolutionNote ? ' Note: ' + resolutionNote : ''}`
     });
 
-    if (ticket.assignedTechnicianId) {
-      const technician = await Technician.findById(ticket.assignedTechnicianId);
-      if (technician) {
-        technician.activeTickets = Math.max(0, technician.activeTickets - 1);
-
-        const resolvedCount = await Ticket.countDocuments({
-          assignedTechnicianId: technician._id,
-          status: 'Resolved'
-        });
-
-        const totalTickets = await Ticket.countDocuments({
-          assignedTechnicianId: technician._id,
-          status: { $in: ['Resolved', 'Closed'] }
-        });
-
-        const slaCompliantTickets = await Ticket.countDocuments({
-          assignedTechnicianId: technician._id,
-          status: { $in: ['Resolved', 'Closed'] },
-          slaResolutionBreached: false
-        });
-
-        const slaCompliancePercent = totalTickets > 0
-          ? (slaCompliantTickets / totalTickets) * 100
-          : 100;
-
-        const resolvedNormalized = normalizeResolvedCount(resolvedCount);
-        const customerRatingRaw = technician.averageCustomerRating || 4.0;
-
-        technician.performanceScore = calculatePerformanceScore(
-          resolvedNormalized,
-          customerRatingRaw,
-          slaCompliancePercent
-        );
-
-        await technician.save();
-      }
-    }
+    await releaseTechnicianWorkload(ticket.assignedTechnicianId);
+    await recalculateTechnicianPerformance(ticket.assignedTechnicianId);
 
     res.status(200).json({ message: 'Ticket successfully resolved.', ticket });
   } catch (error) {
@@ -233,7 +272,9 @@ const updateTicketStatus = async (req, res) => {
     const who = await getRequester(req);
     if (!ticket || !canAccessTicket(who, ticket)) return res.status(404).json({ message: 'Ticket not found' });
     if (!canWorkOnTicket(who, ticket)) return res.status(403).json({ message: 'Access Denied: Only the assigned technician or an admin can update a ticket.' });
-    if (ticket.status === 'Resolved') return res.status(400).json({ message: 'Cannot update a resolved ticket.' });
+    if (!canTransitionTicket(ticket.status, status)) {
+      return res.status(400).json({ message: `Cannot change ticket status from ${ticket.status} to ${status}.` });
+    }
 
     if (status === 'In Progress' && !ticket.respondedAt) {
       ticket.respondedAt = new Date();
@@ -242,8 +283,26 @@ const updateTicketStatus = async (req, res) => {
       }
     }
 
+    if (status === 'Closed') {
+      ticket.resolvedAt = ticket.resolvedAt || new Date();
+      if (!ticket.respondedAt) {
+        ticket.respondedAt = ticket.resolvedAt;
+        if (ticket.respondedAt > ticket.slaResponseDue) {
+          ticket.slaResponseBreached = true;
+        }
+      }
+      if (!ticket.resolutionNote) {
+        ticket.resolutionNote = 'Ticket closed.';
+      }
+    }
+
     ticket.status = status;
     await ticket.save();
+
+    if (status === 'Closed') {
+      await releaseTechnicianWorkload(ticket.assignedTechnicianId);
+      await recalculateTechnicianPerformance(ticket.assignedTechnicianId);
+    }
 
     // Notify employee of status change
     await createNotification({
@@ -265,5 +324,6 @@ module.exports = {
   getTickets,
   getAllTickets,
   getTicketById,
-  updateTicketStatus
+  updateTicketStatus,
+  validateTicketInput
 };

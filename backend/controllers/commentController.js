@@ -12,8 +12,11 @@ const addComment = async (req, res) => {
     const ticketId = req.params.id;
     const { content, isResolutionNote, visibility } = req.body;
 
-    if (!content || content.trim() === '') {
+    if (typeof content !== 'string' || content.trim() === '') {
       return res.status(400).json({ message: 'Comment content cannot be empty.' });
+    }
+    if (content.trim().length > 5000) {
+      return res.status(400).json({ message: 'Comment content must be 5000 characters or fewer.' });
     }
 
     const ticket = await Ticket.findById(ticketId);

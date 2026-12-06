@@ -23,6 +23,15 @@ const createUser = async (req, res) => {
     if (!username || !email || !password || !role) {
       return res.status(400).json({ message: 'username, email, password and role are required.' });
     }
+    if (typeof username !== 'string' || username.trim().length < 3 || username.trim().length > 50) {
+      return res.status(400).json({ message: 'Username must be between 3 and 50 characters.' });
+    }
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters.' });
+    }
+    if (!['employee', 'technician', 'admin'].includes(role)) {
+      return res.status(400).json({ message: 'Invalid role.' });
+    }
     const createResponse = await axios.post(`${CLERK_API}/users`, {
       username,
       email_address: [email],
