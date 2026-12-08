@@ -12,6 +12,20 @@ async function setupAdminView() {
     document.getElementById('btn-save-tech').addEventListener('click', saveTechnician);
     document.getElementById('btn-save-sla').addEventListener('click', saveSLARule);
     document.getElementById('btn-save-user').addEventListener('click', saveUserEdit);
+    document.getElementById('btn-refresh-admin').addEventListener('click', refreshAdmin);
+    document.getElementById('btn-show-create-user').addEventListener('click', showCreateUserModal);
+    document.getElementById('btn-show-create-tech').addEventListener('click', showCreateTechModal);
+    document.getElementById('btn-init-sla').addEventListener('click', initSLARules);
+    document.getElementById('admin-status-filter').addEventListener('change', filterAdminTickets);
+    document.getElementById('adminTabs').addEventListener('click', (event) => {
+        const tab = event.target.closest('[data-admin-tab]');
+        if (!tab) return;
+        event.preventDefault();
+        showTab(tab.dataset.adminTab, tab);
+    });
+    document.querySelectorAll('[data-export-report]').forEach(button => {
+        button.addEventListener('click', () => exportReport(button.dataset.exportReport));
+    });
 
     await refreshAdmin();
 }
@@ -20,14 +34,14 @@ async function refreshAdmin() {
     await Promise.all([loadKPIs(), loadAllTickets()]);
 }
 
-function showTab(tab) {
+function showTab(tab, trigger) {
     const tabs = ['tickets', 'reports', 'users', 'technicians', 'sla'];
     tabs.forEach(t => {
         document.getElementById(`tab-${t}`).style.display = t === tab ? 'block' : 'none';
     });
 
     document.querySelectorAll('#adminTabs .nav-link').forEach(el => el.classList.remove('active'));
-    event.target.classList.add('active');
+    trigger.classList.add('active');
 
     // Lazy load tab content
     if (tab === 'reports') loadReports();

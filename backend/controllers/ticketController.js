@@ -6,7 +6,7 @@ const { getSLADates } = require('../utils/slaCalculator');
 const { rankTechnicians } = require('../utils/assignmentEngine');
 const { createNotification } = require('../utils/notificationHelper');
 const { getRequester, canAccessTicket, canWorkOnTicket } = require('../utils/ticketAccess');
-const { canTransitionTicket } = require('../utils/ticketLifecycle');
+const { canTransitionTicket, transitionTicketAtomically } = require('../utils/ticketLifecycle');
 const { recalculateTechnicianPerformance, releaseTechnicianWorkload } = require('../utils/technicianPerformance');
 const crypto = require('crypto');
 
@@ -156,33 +156,30 @@ const resolveTicket = async (req, res) => {
       return res.status(400).json({ message: 'A resolution note is required and must be 5000 characters or fewer.' });
     }
 
-    ticket.status = 'Resolved';
-    ticket.resolvedAt = new Date();
-
-    // A ticket resolved without ever being moved to In Progress still counts as responded to,
-    // at the moment it was resolved.
-    if (!ticket.respondedAt) {
-      ticket.respondedAt = ticket.resolvedAt;
-      if (ticket.respondedAt > ticket.slaResponseDue) {
-        ticket.slaResponseBreached = true;
-      }
+    const updatedTicket = await transitionTicketAtomically(
+      Ticket,
+      ticket,
+      'Resolved',
+      new Date(),
+      resolutionNote
+    );
+    if (!updatedTicket) {
+      return res.status(409).json({ message: 'Ticket changed while resolving. Refresh and try again.' });
     }
-
-    ticket.resolutionNote = resolutionNote;
-    await ticket.save();
 
     // Notify employee ticket is resolved
     await createNotification({
-      recipientId: ticket.requesterId,
-      ticketId: ticket._id,
+      recipientId: updatedTicket.requesterId,
+      ticketId: updatedTicket._id,
       type: 'Resolution',
-      message: `Your ticket "${ticket.title}" (${ticket.ticketNumber}) has been resolved.${resolutionNote ? ' Note: ' + resolutionNote : ''}`
+      message: `Your ticket "${updatedTicket.title}" (${updatedTicket.ticketNumber}) has been resolved. Note: ${resolutionNote}`,
+      dedupeKey: `ticket-resolution:${updatedTicket._id}`
     });
 
-    await releaseTechnicianWorkload(ticket.assignedTechnicianId);
-    await recalculateTechnicianPerformance(ticket.assignedTechnicianId);
+    await releaseTechnicianWorkload(updatedTicket.assignedTechnicianId);
+    await recalculateTechnicianPerformance(updatedTicket.assignedTechnicianId);
 
-    res.status(200).json({ message: 'Ticket successfully resolved.', ticket });
+    res.status(200).json({ message: 'Ticket successfully resolved.', ticket: updatedTicket });
   } catch (error) {
     res.status(500).json({ message: 'Server error while resolving ticket.', error: error.message });
   }
@@ -276,43 +273,26 @@ const updateTicketStatus = async (req, res) => {
       return res.status(400).json({ message: `Cannot change ticket status from ${ticket.status} to ${status}.` });
     }
 
-    if (status === 'In Progress' && !ticket.respondedAt) {
-      ticket.respondedAt = new Date();
-      if (ticket.respondedAt > ticket.slaResponseDue) {
-        ticket.slaResponseBreached = true;
-      }
+    const updatedTicket = await transitionTicketAtomically(Ticket, ticket, status);
+    if (!updatedTicket) {
+      return res.status(409).json({ message: 'Ticket changed while updating. Refresh and try again.' });
     }
 
     if (status === 'Closed') {
-      ticket.resolvedAt = ticket.resolvedAt || new Date();
-      if (!ticket.respondedAt) {
-        ticket.respondedAt = ticket.resolvedAt;
-        if (ticket.respondedAt > ticket.slaResponseDue) {
-          ticket.slaResponseBreached = true;
-        }
-      }
-      if (!ticket.resolutionNote) {
-        ticket.resolutionNote = 'Ticket closed.';
-      }
-    }
-
-    ticket.status = status;
-    await ticket.save();
-
-    if (status === 'Closed') {
-      await releaseTechnicianWorkload(ticket.assignedTechnicianId);
-      await recalculateTechnicianPerformance(ticket.assignedTechnicianId);
+      await releaseTechnicianWorkload(updatedTicket.assignedTechnicianId);
+      await recalculateTechnicianPerformance(updatedTicket.assignedTechnicianId);
     }
 
     // Notify employee of status change
     await createNotification({
-      recipientId: ticket.requesterId,
-      ticketId: ticket._id,
+      recipientId: updatedTicket.requesterId,
+      ticketId: updatedTicket._id,
       type: 'StatusUpdate',
-      message: `Your ticket "${ticket.title}" (${ticket.ticketNumber}) status has been updated to: ${status}.`
+      message: `Your ticket "${updatedTicket.title}" (${updatedTicket.ticketNumber}) status has been updated to: ${status}.`,
+      dedupeKey: status === 'Closed' ? `ticket-closed:${updatedTicket._id}` : undefined
     });
 
-    res.status(200).json({ message: 'Ticket status updated.', ticket });
+    res.status(200).json({ message: 'Ticket status updated.', ticket: updatedTicket });
   } catch (error) {
     res.status(500).json({ message: 'Server error while updating status.', error: error.message });
   }

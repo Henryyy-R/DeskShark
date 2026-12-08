@@ -1,5 +1,6 @@
 const Ticket = require('../models/Ticket');
 const Technician = require('../models/Technician');
+const { escapeCsvCell } = require('../utils/csv');
 
 // ==========================================
 // DASHBOARD STATS (FR-13 & FR-14)
@@ -71,32 +72,26 @@ const exportTicketReport = async (req, res) => {
       'Created At'
     ];
 
-    const escapeCsv = (val) => {
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return str.includes(',') || str.includes('\n') || str.includes('"') ? `"${str}"` : str;
-    };
-
     const rows = tickets.map(t => [
-      escapeCsv(t.ticketNumber),
-      escapeCsv(t.title),
-      escapeCsv(t.description),
-      escapeCsv(t.category),
-      escapeCsv(t.priority),
-      escapeCsv(t.priorityScore),
-      escapeCsv(t.status),
-      escapeCsv(t.impact),
-      escapeCsv(t.urgency),
-      escapeCsv(t.affectedUsers),
-      escapeCsv(t.assignedTechnicianId?.name || 'Unassigned'),
-      escapeCsv(t.slaResponseDue ? new Date(t.slaResponseDue).toLocaleString() : ''),
-      escapeCsv(t.slaResolutionDue ? new Date(t.slaResolutionDue).toLocaleString() : ''),
-      escapeCsv(t.slaResponseBreached ? 'Yes' : 'No'),
-      escapeCsv(t.slaResolutionBreached ? 'Yes' : 'No'),
-      escapeCsv(t.respondedAt ? new Date(t.respondedAt).toLocaleString() : ''),
-      escapeCsv(t.resolvedAt ? new Date(t.resolvedAt).toLocaleString() : ''),
-      escapeCsv(t.resolutionNote || ''),
-      escapeCsv(new Date(t.createdAt).toLocaleString())
+      escapeCsvCell(t.ticketNumber),
+      escapeCsvCell(t.title),
+      escapeCsvCell(t.description),
+      escapeCsvCell(t.category),
+      escapeCsvCell(t.priority),
+      escapeCsvCell(t.priorityScore),
+      escapeCsvCell(t.status),
+      escapeCsvCell(t.impact),
+      escapeCsvCell(t.urgency),
+      escapeCsvCell(t.affectedUsers),
+      escapeCsvCell(t.assignedTechnicianId?.name || 'Unassigned'),
+      escapeCsvCell(t.slaResponseDue ? new Date(t.slaResponseDue).toLocaleString() : ''),
+      escapeCsvCell(t.slaResolutionDue ? new Date(t.slaResolutionDue).toLocaleString() : ''),
+      escapeCsvCell(t.slaResponseBreached ? 'Yes' : 'No'),
+      escapeCsvCell(t.slaResolutionBreached ? 'Yes' : 'No'),
+      escapeCsvCell(t.respondedAt ? new Date(t.respondedAt).toLocaleString() : ''),
+      escapeCsvCell(t.resolvedAt ? new Date(t.resolvedAt).toLocaleString() : ''),
+      escapeCsvCell(t.resolutionNote || ''),
+      escapeCsvCell(new Date(t.createdAt).toLocaleString())
     ].join(','));
 
     const csv = [headers.join(','), ...rows].join('\n');
@@ -129,12 +124,6 @@ const exportTechnicianReport = async (req, res) => {
       'Average Customer Rating'
     ];
 
-    const escapeCsv = (val) => {
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return str.includes(',') || str.includes('\n') || str.includes('"') ? `"${str}"` : str;
-    };
-
     const rows = technicians.map(t => {
       const workloadRatio = t.maximumCapacity > 0
         ? (t.activeTickets / t.maximumCapacity).toFixed(2)
@@ -143,15 +132,15 @@ const exportTechnicianReport = async (req, res) => {
       const perfRating = (t.performanceScore / 20).toFixed(2);
 
       return [
-        escapeCsv(t.name),
-        escapeCsv(t.email),
-        escapeCsv(t.skills?.join('; ') || ''),
-        escapeCsv(t.activeTickets),
-        escapeCsv(t.maximumCapacity),
-        escapeCsv(workloadRatio),
-        escapeCsv(t.performanceScore),
-        escapeCsv(perfRating),
-        escapeCsv(t.averageCustomerRating || 4.0)
+        escapeCsvCell(t.name),
+        escapeCsvCell(t.email),
+        escapeCsvCell(t.skills?.join('; ') || ''),
+        escapeCsvCell(t.activeTickets),
+        escapeCsvCell(t.maximumCapacity),
+        escapeCsvCell(workloadRatio),
+        escapeCsvCell(t.performanceScore),
+        escapeCsvCell(perfRating),
+        escapeCsvCell(t.averageCustomerRating || 4.0)
       ].join(',');
     });
 
@@ -188,12 +177,6 @@ const exportSLAReport = async (req, res) => {
       'Resolution Breached'
     ];
 
-    const escapeCsv = (val) => {
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return str.includes(',') || str.includes('\n') || str.includes('"') ? `"${str}"` : str;
-    };
-
     // The target comes from each ticket's own deadline, so it stays correct after the SLA rules change.
 
     const rows = tickets.map(t => {
@@ -205,16 +188,16 @@ const exportSLAReport = async (req, res) => {
         : '';
 
       return [
-        escapeCsv(t.ticketNumber),
-        escapeCsv(t.title),
-        escapeCsv(t.priority),
-        escapeCsv(t.assignedTechnicianId?.name || 'Unassigned'),
-        escapeCsv(new Date(t.createdAt).toLocaleString()),
-        escapeCsv(t.resolvedAt ? new Date(t.resolvedAt).toLocaleString() : ''),
-        escapeCsv(resolutionMins),
-        escapeCsv(slaTarget),
-        escapeCsv(t.slaResponseBreached ? 'Yes' : 'No'),
-        escapeCsv(t.slaResolutionBreached ? 'Yes' : 'No')
+        escapeCsvCell(t.ticketNumber),
+        escapeCsvCell(t.title),
+        escapeCsvCell(t.priority),
+        escapeCsvCell(t.assignedTechnicianId?.name || 'Unassigned'),
+        escapeCsvCell(new Date(t.createdAt).toLocaleString()),
+        escapeCsvCell(t.resolvedAt ? new Date(t.resolvedAt).toLocaleString() : ''),
+        escapeCsvCell(resolutionMins),
+        escapeCsvCell(slaTarget),
+        escapeCsvCell(t.slaResponseBreached ? 'Yes' : 'No'),
+        escapeCsvCell(t.slaResolutionBreached ? 'Yes' : 'No')
       ].join(',');
     });
 

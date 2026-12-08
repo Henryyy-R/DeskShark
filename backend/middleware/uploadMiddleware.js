@@ -2,6 +2,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { allowedTypes } = require('../utils/uploadValidation');
 
 // Same folder server.js serves from, whatever the working directory is
 const uploadDir = path.join(__dirname, '..', 'uploads');
@@ -19,13 +20,6 @@ const storage = multer.diskStorage({
     cb(null, `TKT-${crypto.randomBytes(16).toString('hex')}${ext}`);
   }
 });
-
-const allowedTypes = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.pdf': 'application/pdf'
-};
 
 const checkFileType = (file, cb) => {
   const extname = path.extname(file.originalname).toLowerCase();

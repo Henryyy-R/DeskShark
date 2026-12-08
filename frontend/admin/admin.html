@@ -3,7 +3,7 @@
     <!-- Header -->
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2 class="fw-bold mb-0">System Overview</h2>
-        <button class="btn btn-brand px-3" onclick="refreshAdmin()">↻ Refresh</button>
+        <button class="btn btn-brand px-3" id="btn-refresh-admin">↻ Refresh</button>
     </div>
 
     <!-- KPI Cards -->
@@ -45,19 +45,19 @@
     <!-- Tabs -->
     <ul class="nav nav-tabs mb-4" id="adminTabs">
         <li class="nav-item">
-            <a class="nav-link active" href="#" onclick="showTab('tickets')">All Tickets</a>
+            <a class="nav-link active" href="#" data-admin-tab="tickets">All Tickets</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link" href="#" onclick="showTab('reports')">Reports</a>
+            <a class="nav-link" href="#" data-admin-tab="reports">Reports</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link" href="#" onclick="showTab('users')">User Management</a>
+            <a class="nav-link" href="#" data-admin-tab="users">User Management</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link" href="#" onclick="showTab('technicians')">Technicians</a>
+            <a class="nav-link" href="#" data-admin-tab="technicians">Technicians</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link" href="#" onclick="showTab('sla')">SLA Rules</a>
+            <a class="nav-link" href="#" data-admin-tab="sla">SLA Rules</a>
         </li>
     </ul>
 
@@ -67,7 +67,7 @@
             <div class="card-body pb-0 pt-3 px-4 d-flex justify-content-between align-items-center">
                 <h6 class="fw-bold text-uppercase text-muted small mb-3">All Tickets</h6>
                 <div class="mb-3">
-                    <select class="form-select form-select-sm bg-dark text-light border-secondary" id="admin-status-filter" onchange="filterAdminTickets()">
+                    <select class="form-select form-select-sm bg-dark text-light border-secondary" id="admin-status-filter">
                         <option value="all">All Statuses</option>
                         <option value="Open">Open</option>
                         <option value="Assigned">Assigned</option>
@@ -138,9 +138,9 @@
             <h6 class="fw-bold text-uppercase text-muted small mb-3">Export Reports (FR-13, FR-14)</h6>
             <p class="text-muted small mb-3">Download reports as CSV files. Opens directly in Excel.</p>
             <div class="d-flex gap-3 flex-wrap">
-                <button class="btn btn-brand" onclick="exportReport('tickets')">⬇ Ticket Report</button>
-                <button class="btn btn-brand" onclick="exportReport('technicians')">⬇ Technician Performance</button>
-                <button class="btn btn-brand" onclick="exportReport('sla')">⬇ SLA Compliance</button>
+                <button class="btn btn-brand" data-export-report="tickets">⬇ Ticket Report</button>
+                <button class="btn btn-brand" data-export-report="technicians">⬇ Technician Performance</button>
+                <button class="btn btn-brand" data-export-report="sla">⬇ SLA Compliance</button>
             </div>
             <p class="text-muted small mt-2">* Only resolved/closed tickets are included in the SLA report.</p>
         </div>
@@ -153,7 +153,7 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h6 class="fw-bold text-uppercase text-muted small mb-0">Users</h6>
-                    <button class="btn btn-brand btn-sm" onclick="showCreateUserModal()">+ Create User</button>
+                    <button class="btn btn-brand btn-sm" id="btn-show-create-user">+ Create User</button>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-dark table-hover align-middle mb-0">
@@ -179,7 +179,7 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h6 class="fw-bold text-uppercase text-muted small mb-0">Technician Profiles</h6>
-                    <button class="btn btn-brand btn-sm" onclick="showCreateTechModal()">+ Add Technician</button>
+                    <button class="btn btn-brand btn-sm" id="btn-show-create-tech">+ Add Technician</button>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-dark table-hover align-middle mb-0">
@@ -221,7 +221,7 @@
                         <tbody id="sla-rules-body"></tbody>
                     </table>
                 </div>
-                <button class="btn btn-brand btn-sm mt-3" onclick="initSLARules()">Initialize Default SLA Rules</button>
+                <button class="btn btn-brand btn-sm mt-3" id="btn-init-sla">Initialize Default SLA Rules</button>
             </div>
         </div>
     </div>

@@ -69,7 +69,7 @@ function initNotifications() {
 
     const bellHtml = `
         <div class="position-relative me-3" id="notification-wrapper">
-            <button class="btn btn-link text-light p-0 position-relative" id="notification-bell" onclick="toggleNotificationPanel()">
+            <button class="btn btn-link text-light p-0 position-relative" id="notification-bell" data-notification-action="toggle">
                 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="currentColor" viewBox="0 0 16 16">
                     <path d="M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2zm.995-14.901a1 1 0 1 0-1.99 0A5.002 5.002 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7a5.002 5.002 0 0 0-4.005-4.901z"/>
                 </svg>
@@ -81,9 +81,9 @@ function initNotifications() {
                     <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom border-secondary">
                         <span class="fw-bold small text-uppercase text-muted">Notifications</span>
                         <div class="d-flex gap-3">
-                            <button class="btn btn-link btn-sm text-muted p-0 small" onclick="loadNotificationList(false)">Unread</button>
-                            <button class="btn btn-link btn-sm text-muted p-0 small" onclick="loadNotificationList(true)">History</button>
-                            <button class="btn btn-link btn-sm text-muted p-0 small" onclick="markAllRead()">Mark all read</button>
+                            <button class="btn btn-link btn-sm text-muted p-0 small" data-notification-action="unread">Unread</button>
+                            <button class="btn btn-link btn-sm text-muted p-0 small" data-notification-action="history">History</button>
+                            <button class="btn btn-link btn-sm text-muted p-0 small" data-notification-action="mark-all">Mark all read</button>
                         </div>
                     </div>
                     <div id="notification-list"></div>
@@ -96,6 +96,16 @@ function initNotifications() {
     if (userButton) {
         userButton.insertAdjacentHTML('beforebegin', bellHtml);
     }
+
+    navbar.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-notification-action]');
+        if (!button) return;
+        const action = button.dataset.notificationAction;
+        if (action === 'toggle') toggleNotificationPanel();
+        if (action === 'unread') loadNotificationList(false);
+        if (action === 'history') loadNotificationList(true);
+        if (action === 'mark-all') markAllRead();
+    });
 
     document.addEventListener('click', (e) => {
         const wrapper = document.getElementById('notification-wrapper');
