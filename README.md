@@ -158,6 +158,7 @@ MONGO_URI=mongodb://localhost:27017/deskshark
 CLERK_PUBLISHABLE_KEY=pk_test_...
 CLERK_SECRET_KEY=sk_test_...
 PORT=5000
+HEALTH_CHECK_TOKEN=<long-random-secret>
 ```
 
 | Variable | Required | Description |
@@ -166,6 +167,8 @@ PORT=5000
 | `CLERK_PUBLISHABLE_KEY` | yes | Clerk publishable key (the browser fetches it from `/api/config`) |
 | `CLERK_SECRET_KEY` | yes | Clerk secret key, used by the API and for user management |
 | `PORT` | no | Port to listen on (default `5000`) |
+| `CORS_ALLOWED_ORIGINS` | no | Comma-separated browser origins allowed to call the API; defaults to localhost, staging, and production DeskShark origins |
+| `HEALTH_CHECK_TOKEN` | no | Secret required in the `X-Health-Check-Token` header to access `/api/health`; store it as an Azure Container Apps secret and configure the same header in the Azure Monitor check |
 
 ### 4. Set up Clerk roles
 
@@ -210,7 +213,7 @@ All endpoints sit under `/api` and require a signed-in user unless noted.
 
 | Area | Endpoints |
 |---|---|
-| Health | `GET /api/health` (no sign-in) |
+| Health | `GET /api/health` (requires `X-Health-Check-Token`; returns only generic status and 503 when MongoDB or the SLA monitor is unhealthy) |
 | Tickets | `GET /tickets`, `POST /tickets`, `GET /tickets/all`, `GET /tickets/:id`, `PUT /tickets/:id/status`, `PUT /tickets/:id/resolve`, `GET` and `POST /tickets/:id/comments` |
 | Users | `POST /users/sync`, `GET /users/me` |
 | Notifications | `GET /notifications`, `GET /notifications/count`, `PUT /notifications/:id/read`, `PUT /notifications/read-all` |
@@ -218,9 +221,13 @@ All endpoints sit under `/api` and require a signed-in user unless noted.
 | SLA rules | `GET /sla`; admin only: `PUT /sla/:id`, `POST /sla/init` |
 | Reports | `GET /reports/dashboard`; admin only: `GET /reports/export/tickets`, `/technicians`, `/sla` |
 | Admin | all admin only: `GET` and `POST /admin/users`, `PUT /admin/users/:id/role`, `PUT /admin/users/:id/credentials`, `DELETE /admin/users/:id` |
-| Uploads | `POST /uploads` (multipart field `attachment`; images and PDFs up to 5 MB) |
+| Uploads | `POST /api/uploads?ticketId=<id>` (multipart field `attachment`; images and PDFs up to 5 MB; requester must be allowed to access the ticket); `GET /uploads/<name>` checks the same ticket access |
 
-Uploaded files are served from `/uploads/<name>` for signed-in users and stored with random names. In the container they are written to `/app/backend/uploads`, so mount persistent storage there if files must survive restarts.
+Uploaded files are stored with random names and checked against their file signatures. In the container they are written to `/app/backend/uploads`, so mount persistent storage there if files must survive restarts.
+
+Authenticated API calls are rate-limited per Clerk user. Ticket writes allow 30 requests per 15 minutes; uploads allow 10 per 15 minutes. The API also applies an origin allowlist and security headers.
+
+The SLA monitor emits structured JSON logs. Configure Azure Monitor to send the `X-Health-Check-Token` header when polling `/api/health`; the endpoint returns only a generic health status. Store the token as an Azure Container Apps secret, use HTTPS for the check, and do not put the token in a URL or source control. Configure alerts against health-check failures and `sla_sweep_failed` / `sla_ticket_processing_failed` log events; alert rules and notification groups are managed outside this repository.
 
 ## Deployment
 
@@ -230,11 +237,10 @@ Deploying a version is done in [CodeShark](https://github.com/Henryyy-R/CodeShar
 
 ## Known limitations
 
-- **No automated tests yet.** `npm test` is a placeholder. The `backend/test*.js` files are manual scripts that run against whatever database `MONGO_URI` points to, so run them only against a local one.
-- **Ticket-level access control is not enforced yet.** Role checks cover the admin and technician-management endpoints. Ticket, comment and notification endpoints only require a signed-in user, and do not yet restrict a ticket to its requester or assigned technician.
+- **Database/Clerk integration tests are not included.** `npm test` runs deterministic unit tests; authenticated API flows and MongoDB concurrency behavior still need integration coverage.
 - **No attachment field in the ticket form.** The upload API exists, but the form does not use it yet.
 - **One server instance only**, because the SLA job runs inside the process.
-- **Open CORS, no rate limiting and no security headers** on the API.
+- **Azure alert rules are not managed here.** Health status and structured monitor logs are available, but an Azure Monitor alert and notification group must be configured separately.
 - **Technician profiles are matched to Clerk users by name**, not by ID.
 - **The priority score depends strongly on the number of affected users**, and is not capped. For example, a full outage affecting one person scores Medium, while a trivial issue affecting 24 people scores Critical.
 

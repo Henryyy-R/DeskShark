@@ -5,15 +5,15 @@ const Notification = require('../models/Notification');
  * Called by ticket controller and cron job — not an HTTP handler.
  */
 const createNotification = async ({ recipientId, ticketId, type, message, dedupeKey }) => {
-  try {
-    const notification = {
-      recipientId,
-      ticketId,
-      type,
-      message,
-      isRead: false
-    };
+  const notification = {
+    recipientId,
+    ticketId,
+    type,
+    message,
+    isRead: false
+  };
 
+  try {
     if (dedupeKey) {
       await Notification.findOneAndUpdate(
         { dedupeKey },
@@ -25,7 +25,15 @@ const createNotification = async ({ recipientId, ticketId, type, message, dedupe
 
     await new Notification(notification).save();
   } catch (error) {
-    console.error('Failed to create notification:', error.message);
+    console.error(JSON.stringify({
+      timestamp: new Date().toISOString(),
+      level: 'error',
+      event: 'notification_persist_failed',
+      type,
+      ticketId: ticketId ? String(ticketId) : undefined,
+      error: error.message
+    }));
+    throw error;
   }
 };
 
