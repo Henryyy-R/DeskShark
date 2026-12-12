@@ -1,5 +1,6 @@
 const cron = require('node-cron');
 const Ticket = require('../models/Ticket');
+const User = require('../models/User');
 const { detectSLABreach } = require('../utils/slaBreachDetector');
 const { checkEscalationThreshold } = require('../utils/escalationCalculator');
 const { createNotification } = require('../utils/notificationHelper');
@@ -21,6 +22,17 @@ const getTicketMonitorHealth = (now = Date.now()) => ({
   ...health,
   healthy: isMonitorHealthy(health.lastSuccessfulRunAt, health.failedTickets, now)
 });
+
+const findAssignedTechnicianUser = (ticket) => {
+  const email = ticket.assignedTechnicianId?.email;
+  if (typeof email !== 'string' || !email.trim()) return null;
+
+  const escapedEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return User.findOne({
+    email: new RegExp(`^${escapedEmail}$`, 'i'),
+    role: 'technician'
+  }).select('clerkId').lean();
+};
 
 const runTicketSweep = async () => {
   const startedAt = Date.now();
@@ -81,6 +93,7 @@ const runTicketSweep = async () => {
         if (!ticket.slaResolutionBreached &&
           checkEscalationThreshold(ticket, now) &&
           ticket.status !== 'Escalated') {
+          const technicianUser = await findAssignedTechnicianUser(ticket);
           const claimed = await Ticket.findOneAndUpdate(
             {
               _id: ticket._id,
@@ -98,6 +111,22 @@ const runTicketSweep = async () => {
               message: `Your ticket "${ticket.title}" is approaching its SLA deadline. A technician has been alerted.`,
               dedupeKey: `sla-escalation:${ticket._id}`
             });
+            if (technicianUser?.clerkId) {
+              await createNotification({
+                recipientId: technicianUser.clerkId,
+                ticketId: ticket._id,
+                type: 'Escalation',
+                message: `Ticket "${ticket.title}" (${ticket.ticketNumber}) has been escalated and requires your attention.`,
+                dedupeKey: `sla-escalation:${ticket._id}:technician:${technicianUser.clerkId}`
+              });
+            } else if (ticket.assignedTechnicianId) {
+              log('warn', 'sla_escalation_technician_user_not_found', {
+                ticketNumber: ticket.ticketNumber,
+                technicianProfileId: String(
+                  ticket.assignedTechnicianId._id || ticket.assignedTechnicianId
+                )
+              });
+            }
             updatedTickets++;
           }
         }
